@@ -1,0 +1,6 @@
+{
+  "name": "Luxe Hair Studio",
+  "description": "Architectural hair artistry, bespoke color, and botanical scalp rituals with real-time appointment booking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

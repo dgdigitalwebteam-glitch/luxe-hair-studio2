@@ -1,0 +1,302 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: Global Hardened Helpers
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'dgdigitalwebteam@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidShortId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 2 & 4: Validation Blueprints (Anti-Update-Gap)
+    // -------------------------------------------------------------------------
+    function isValidService(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'category', 'description', 'durationMinutes',
+          'priceCents', 'featured', 'active', 'imageKey', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'category', 'description', 'durationMinutes',
+          'priceCents', 'featured', 'active', 'imageKey', 'createdAt', 'updatedAt'
+        ])
+        && isValidShortId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.category is string && data.category.size() <= 40
+        && data.category in ['Cut & Styling', 'Color & Balayage', 'Botanical Treatments', 'Editorial & Bridal']
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 400
+        && data.durationMinutes is int && data.durationMinutes >= 15 && data.durationMinutes <= 360
+        && data.priceCents is int && data.priceCents >= 1000 && data.priceCents <= 250000
+        && data.featured is bool
+        && data.active is bool
+        && isValidShortId(data.imageKey)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStylist(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'roleTitle', 'bio', 'specialties',
+          'yearsExperience', 'active', 'imageKey', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'roleTitle', 'bio', 'specialties',
+          'yearsExperience', 'active', 'imageKey', 'createdAt', 'updatedAt'
+        ])
+        && isValidShortId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.roleTitle is string && data.roleTitle.size() >= 2 && data.roleTitle.size() <= 80
+        && data.bio is string && data.bio.size() >= 10 && data.bio.size() <= 400
+        && data.specialties is list && data.specialties.size() >= 1 && data.specialties.size() <= 6
+        && data.specialties[0] is string && data.specialties[0].size() >= 1 && data.specialties[0].size() <= 40
+        && data.yearsExperience is int && data.yearsExperience >= 1 && data.yearsExperience <= 60
+        && data.active is bool
+        && isValidShortId(data.imageKey)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClientProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'phone', 'hairNotes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'phone', 'hairNotes', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.phone is string && data.phone.size() <= 24
+        && data.hairNotes is string && data.hairNotes.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll([
+          'clientId', 'clientName', 'serviceId', 'serviceName', 'stylistId',
+          'stylistName', 'appointmentDate', 'timeSlot', 'durationMinutes',
+          'priceCents', 'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'clientId', 'clientName', 'serviceId', 'serviceName', 'stylistId',
+          'stylistName', 'appointmentDate', 'timeSlot', 'durationMinutes',
+          'priceCents', 'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.clientId)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 80
+        && isValidShortId(data.serviceId)
+        && data.serviceName is string && data.serviceName.size() >= 2 && data.serviceName.size() <= 80
+        && isValidShortId(data.stylistId)
+        && data.stylistName is string && data.stylistName.size() >= 2 && data.stylistName.size() <= 80
+        && data.appointmentDate is string && data.appointmentDate.size() == 10
+        && data.appointmentDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.timeSlot is string && data.timeSlot.size() == 5
+        && data.timeSlot.matches('^[0-9]{2}:[0-9]{2}$')
+        && data.durationMinutes is int && data.durationMinutes >= 15 && data.durationMinutes <= 360
+        && data.priceCents is int && data.priceCents >= 1000 && data.priceCents <= 250000
+        && data.notes is string && data.notes.size() <= 300
+        && data.status is string && data.status.size() <= 20
+        && data.status in ['confirmed', 'completed', 'cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRole(data) {
+      return data.keys().hasAll(['email', 'createdAt'])
+        && data.keys().hasOnly(['email', 'createdAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    // Services Catalog (No PII; active items browsable by visitors, admin writes)
+    match /services/{serviceId} {
+      allow get: if isValidShortId(serviceId)
+        && (resource == null ? isAdmin() : (existing().active == true || isAdmin()));
+      allow list: if existing().active == true || isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidShortId(serviceId)
+        && isValidService(incoming())
+        && incoming().id == serviceId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerifiedUser()
+        && isValidShortId(serviceId)
+        && isValidService(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'category', 'description', 'durationMinutes',
+          'priceCents', 'featured', 'active', 'imageKey', 'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if isVerifiedUser() && isValidShortId(serviceId) && isAdmin();
+    }
+
+    // Stylists Roster (No PII; active items browsable by visitors, admin writes)
+    match /stylists/{stylistId} {
+      allow get: if isValidShortId(stylistId)
+        && (resource == null ? isAdmin() : (existing().active == true || isAdmin()));
+      allow list: if existing().active == true || isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidShortId(stylistId)
+        && isValidStylist(incoming())
+        && incoming().id == stylistId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerifiedUser()
+        && isValidShortId(stylistId)
+        && isValidStylist(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'roleTitle', 'bio', 'specialties',
+          'yearsExperience', 'active', 'imageKey', 'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if isVerifiedUser() && isValidShortId(stylistId) && isAdmin();
+    }
+
+    // Client Profiles (Strict PII Isolation)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidClientProfile(incoming())
+        && isOwner(userId)
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidClientProfile(incoming())
+        && (isOwner(userId) || isAdmin())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'phone', 'hairNotes', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(userId) && isAdmin();
+    }
+
+    // Client Appointments (Master Gate, Terminal State Locking, Action-Based Updates)
+    match /appointments/{appointmentId} {
+      allow get: if isValidId(appointmentId)
+        && isSignedIn()
+        && (resource == null ? isAdmin() : (existing().clientId == request.auth.uid || isAdmin()));
+      allow list: if isSignedIn()
+        && (existing().clientId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(appointmentId)
+        && isValidAppointment(incoming())
+        && incoming().clientId == request.auth.uid
+        && incoming().status == 'confirmed'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/services/$(incoming().serviceId))
+        && get(/databases/$(database)/documents/services/$(incoming().serviceId)).data.active == true
+        && get(/databases/$(database)/documents/services/$(incoming().serviceId)).data.priceCents == incoming().priceCents
+        && get(/databases/$(database)/documents/services/$(incoming().serviceId)).data.durationMinutes == incoming().durationMinutes
+        && exists(/databases/$(database)/documents/stylists/$(incoming().stylistId))
+        && get(/databases/$(database)/documents/stylists/$(incoming().stylistId)).data.active == true;
+
+      allow update: if isVerifiedUser()
+        && isValidId(appointmentId)
+        && isValidAppointment(incoming())
+        && incoming().clientId == existing().clientId
+        && incoming().serviceId == existing().serviceId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Admin Escape Hatch (may update status, stylist, schedule, or notes even on terminal records)
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'stylistId', 'stylistName', 'appointmentDate', 'timeSlot', 'notes', 'updatedAt'
+            ])
+          )
+          ||
+          // Client Action: Reschedule confirmed appointment
+          (
+            existing().clientId == request.auth.uid
+            && existing().status == 'confirmed'
+            && incoming().status == 'confirmed'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'appointmentDate', 'timeSlot', 'notes', 'updatedAt'
+            ])
+          )
+          ||
+          // Client Action: Cancel confirmed appointment
+          (
+            existing().clientId == request.auth.uid
+            && existing().status == 'confirmed'
+            && incoming().status == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(appointmentId) && isAdmin();
+    }
+
+    // Admin Role Registry
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidAdminRole(incoming())
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(userId) && isAdmin();
+    }
+  }
+}
